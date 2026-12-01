@@ -62,6 +62,33 @@ di/              AppContainer (hand-rolled DI created in TengeApp)
 
 Open in Android Studio, sync Gradle (Room via KSP), run `app` on API 26+. The database version is 2: if you installed an earlier build, the old database is rebuilt automatically (or clear the app's data).
 
+## Task 4: REST API (Retrofit) — the "Cloud" tab
+
+A 6th bottom tab, **Cloud**, talks to the real **Tenge Tracker** Spring Boot backend (the
+same API the companion web app uses — see its `docs/API.md`) over Retrofit, completely
+separate from the local Room data in the rest of the app:
+
+| Requirement | Implementation |
+|---|---|
+| Kotlin data classes for the API response | `data/remote/dto/` (`AuthDtos.kt`, `DomainDtos.kt`) — one data class per JSON shape the backend returns |
+| Retrofit + coroutines | `data/remote/ApiService.kt`, all `suspend fun` |
+| Loading / success / error states | `data/remote/ApiResult.kt` (`Loading` / `Success` / `Error`), produced by `safeApiCall` in `SafeApiCall.kt` |
+| Repository → ViewModel → UI (never Retrofit from Compose) | `data/repository/CloudAuthRepository.kt` + `CloudRepository.kt` → `viewmodel/CloudAuthViewModel.kt` + `CloudViewModel.kt` → `ui/screens/cloud/` |
+| LazyColumn display | `CloudHomeScreen.kt` (accounts + transactions, each its own loading/error/empty state) |
+
+**Running it**: start the backend from the web project — `docker compose up --build` (or
+just the `backend` + `db` services) — which serves the API on port 3000. The Android
+emulator reaches your machine's `localhost` at `10.0.2.2`, which is the default base URL
+(`app/build.gradle.kts`). On a physical device, pass your computer's LAN IP instead:
+
+```
+./gradlew assembleDebug -PapiBaseUrl=http://192.168.1.23:3000/
+```
+
+(and add that IP to `app/src/main/res/xml/network_security_config.xml`, since the API is
+plain HTTP). Sign up from the Cloud tab with a new username, or log in with a user that
+already exists in the backend's seed data.
+
 ## Screenshots
 
 > Add 3+ screenshots to `screenshots/` after running the app.
