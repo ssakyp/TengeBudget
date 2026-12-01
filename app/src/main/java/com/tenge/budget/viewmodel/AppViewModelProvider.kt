@@ -62,5 +62,10 @@ object AppViewModelProvider {
             val c = container()
             GoalFormViewModel(createSavedStateHandle(), c.goalRepository, c.messenger)
         }
+        initializer { CloudAuthViewModel(container().cloudAuthRepository) }
+        initializer {
+            val c = container()
+            CloudViewModel(c.cloudAuthRepository, c.cloudRepository, c.messenger)
+        }
     }
 }

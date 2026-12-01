@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Savings
@@ -46,12 +47,16 @@ import com.tenge.budget.ui.screens.GoalsScreen
 import com.tenge.budget.ui.screens.TransactionDetailScreen
 import com.tenge.budget.ui.screens.TransactionFormScreen
 import com.tenge.budget.ui.screens.TransactionsScreen
+import com.tenge.budget.ui.screens.cloud.CloudScreen
+import com.tenge.budget.ui.screens.cloud.CloudTransactionFormScreen
 import com.tenge.budget.viewmodel.AppViewModelProvider
 import com.tenge.budget.viewmodel.AccountDetailViewModel
 import com.tenge.budget.viewmodel.AccountFormViewModel
 import com.tenge.budget.viewmodel.AccountsViewModel
 import com.tenge.budget.viewmodel.BudgetsViewModel
 import com.tenge.budget.viewmodel.CategoriesViewModel
+import com.tenge.budget.viewmodel.CloudAuthViewModel
+import com.tenge.budget.viewmodel.CloudViewModel
 import com.tenge.budget.viewmodel.DashboardViewModel
 import com.tenge.budget.viewmodel.GoalDetailViewModel
 import com.tenge.budget.viewmodel.GoalFormViewModel
@@ -68,9 +73,11 @@ private object Routes {
     const val ACCOUNTS = "accounts"
     const val BUDGETS = "budgets"
     const val GOALS = "goals"
+    const val CLOUD = "cloud"
 
     // pushed screens
     const val CATEGORIES = "categories"
+    const val CLOUD_TX_NEW = "cloud_transaction_new"
     const val TX_NEW = "transaction_new"
     const val TX_DETAIL = "transaction/{${NavArgs.ID}}"
     const val TX_EDIT = "transaction_edit/{${NavArgs.ID}}"
@@ -96,7 +103,8 @@ private val bottomDestinations = listOf(
     BottomDestination(Routes.TRANSACTIONS, "History", Icons.AutoMirrored.Filled.List),
     BottomDestination(Routes.ACCOUNTS, "Accounts", Icons.Filled.AccountBalanceWallet),
     BottomDestination(Routes.BUDGETS, "Budgets", Icons.Filled.PieChart),
-    BottomDestination(Routes.GOALS, "Goals", Icons.Filled.Savings)
+    BottomDestination(Routes.GOALS, "Goals", Icons.Filled.Savings),
+    BottomDestination(Routes.CLOUD, "Cloud", Icons.Filled.Cloud)
 )
 
 private val idArgument = listOf(navArgument(NavArgs.ID) { type = NavType.LongType })
@@ -125,6 +133,8 @@ fun AppNavHost() {
     val accountsViewModel: AccountsViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val budgetsViewModel: BudgetsViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val goalsViewModel: GoalsViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    val cloudAuthViewModel: CloudAuthViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    val cloudViewModel: CloudViewModel = viewModel(factory = AppViewModelProvider.Factory)
 
     // One snackbar host for the whole app: feedback and "Undo" survive the screen that triggered them.
     val snackbarHostState = remember { SnackbarHostState() }
@@ -283,6 +293,20 @@ fun AppNavHost() {
                 val formViewModel: GoalFormViewModel = viewModel(factory = AppViewModelProvider.Factory)
                 GoalFormScreen(
                     viewModel = formViewModel,
+                    onSaved = { navController.popBackStack() },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(Routes.CLOUD) {
+                CloudScreen(
+                    authViewModel = cloudAuthViewModel,
+                    viewModel = cloudViewModel,
+                    onAddTransaction = { navController.navigate(Routes.CLOUD_TX_NEW) }
+                )
+            }
+            composable(Routes.CLOUD_TX_NEW) {
+                CloudTransactionFormScreen(
+                    viewModel = cloudViewModel,
                     onSaved = { navController.popBackStack() },
                     onBack = { navController.popBackStack() }
                 )
