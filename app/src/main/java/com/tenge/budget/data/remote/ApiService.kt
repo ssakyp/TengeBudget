@@ -8,16 +8,19 @@ import com.tenge.budget.data.remote.dto.BudgetDto
 import com.tenge.budget.data.remote.dto.BudgetStatusDto
 import com.tenge.budget.data.remote.dto.CategoryDto
 import com.tenge.budget.data.remote.dto.LoginRequest
+import com.tenge.budget.data.remote.dto.PagedResponseDto
 import com.tenge.budget.data.remote.dto.SignupRequest
 import com.tenge.budget.data.remote.dto.SummaryDto
 import com.tenge.budget.data.remote.dto.TagDto
 import com.tenge.budget.data.remote.dto.TransactionDto
 import com.tenge.budget.data.remote.dto.TransactionRequest
 import com.tenge.budget.data.remote.dto.UserDto
+import com.tenge.budget.data.remote.dto.UserProfileUpdateRequest
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -38,6 +41,9 @@ interface ApiService {
 
     @GET("api/users/me")
     suspend fun getCurrentUser(): UserDto
+
+    @PUT("api/users/me/profile")
+    suspend fun updateProfile(@Body body: UserProfileUpdateRequest): UserDto
 
     // ---- Categories & tags (public reads, shared across users) ------------
     @GET("api/categories")
@@ -61,8 +67,9 @@ interface ApiService {
     suspend fun getTransactions(
         @Query("startDate") startDate: String? = null,
         @Query("endDate") endDate: String? = null,
-        @Query("type") type: String? = null
-    ): List<TransactionDto>
+        @Query("type") type: String? = null,
+        @Query("size") size: Int = 100
+    ): PagedResponseDto<TransactionDto>
 
     @POST("api/transactions")
     suspend fun createTransaction(@Body body: TransactionRequest): TransactionDto

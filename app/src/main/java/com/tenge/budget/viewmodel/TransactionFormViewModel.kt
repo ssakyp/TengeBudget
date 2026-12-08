@@ -8,11 +8,14 @@ import com.tenge.budget.data.local.Account
 import com.tenge.budget.data.local.Category
 import com.tenge.budget.data.local.Transaction
 import com.tenge.budget.data.repository.AccountRepository
+import com.tenge.budget.data.repository.BudgetRepository
 import com.tenge.budget.data.repository.CategoryRepository
 import com.tenge.budget.data.repository.OpResult
 import com.tenge.budget.data.repository.TransactionRepository
+import com.tenge.budget.notifications.NotificationHelper
 import com.tenge.budget.ui.SnackbarMessenger
 import com.tenge.budget.util.round2
+import com.tenge.budget.util.spentByCategory
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 
 data class TransactionFormState(
     val title: String = "",
@@ -58,6 +62,8 @@ class TransactionFormViewModel(
     private val repository: TransactionRepository,
     accountRepository: AccountRepository,
     categoryRepository: CategoryRepository,
+    private val budgetRepository: BudgetRepository,
+    private val notificationHelper: NotificationHelper,
     private val messenger: SnackbarMessenger
 ) : ViewModel() {
 
@@ -184,12 +190,31 @@ class TransactionFormViewModel(
             val result = if (original != null) repository.update(tx) else repository.add(tx)
             when (result) {
                 OpResult.Success -> {
+                    maybeNotifyBudget(tx)
                     messenger.post(if (original != null) "Changes saved" else "Transaction added")
                     _state.update { it.copy(isSaving = false) }
                     _saved.send(Unit)
                 }
                 is OpResult.Rejected -> _state.update { it.copy(isSaving = false, formError = result.reason) }
             }
+        }
+    }
+
+    private suspend fun maybeNotifyBudget(tx: Transaction) {
+        val categoryId = tx.categoryId ?: return
+        if (tx.type != TxType.EXPENSE) return
+        val ym = YearMonth.from(tx.date)
+        val budget = budgetRepository.observeForMonth(ym.monthValue, ym.year).first()
+            .firstOrNull { it.budget.categoryId == categoryId } ?: return
+        val spent = spentByCategory(repository.observeAll().first(), ym)[categoryId] ?: return
+        val limit = budget.budget.limitAmount
+        if (limit > 0.0 && spent >= limit * 0.8) {
+            notificationHelper.notifyBudgetAlert(
+                categoryName = budget.categoryName,
+                spent = spent,
+                limit = limit,
+                exceeded = spent > limit
+            )
         }
     }
 
