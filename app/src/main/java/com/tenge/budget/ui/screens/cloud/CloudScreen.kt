@@ -9,11 +9,15 @@ import com.tenge.budget.viewmodel.CloudViewModel
 
 /**
  * Entry point for the bottom-bar "Cloud" tab: shows [CloudLoginScreen] while signed out and
- * [CloudHomeScreen] once [CloudAuthViewModel.session] has a token. This is the only place
- * that branches on auth state, so neither screen needs to know the other exists.
+ * [CloudHomeScreen] once [CloudAuthViewModel.session] has a token.
  */
 @Composable
-fun CloudScreen(authViewModel: CloudAuthViewModel, viewModel: CloudViewModel, onAddTransaction: () -> Unit) {
+fun CloudScreen(
+    authViewModel: CloudAuthViewModel,
+    viewModel: CloudViewModel,
+    onAddTransaction: () -> Unit,
+    onOpenProfile: () -> Unit
+) {
     val session by authViewModel.session.collectAsStateWithLifecycle()
 
     val current = session
@@ -25,7 +29,8 @@ fun CloudScreen(authViewModel: CloudAuthViewModel, viewModel: CloudViewModel, on
             viewModel = viewModel,
             authViewModel = authViewModel,
             username = current.username,
-            onAddTransaction = onAddTransaction
+            onAddTransaction = onAddTransaction,
+            onOpenProfile = onOpenProfile
         )
     }
 }

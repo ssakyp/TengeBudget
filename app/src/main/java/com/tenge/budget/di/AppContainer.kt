@@ -11,11 +11,13 @@ import com.tenge.budget.data.repository.CloudAuthRepository
 import com.tenge.budget.data.repository.CloudRepository
 import com.tenge.budget.data.repository.GoalRepository
 import com.tenge.budget.data.repository.TransactionRepository
+import com.tenge.budget.notifications.NotificationHelper
 import com.tenge.budget.ui.SnackbarMessenger
 
 /** Hand-rolled dependency container: one database, one repository per feature, one shared messenger. */
 class AppContainer(context: Context) {
-    private val database: AppDatabase = AppDatabase.create(context)
+    val appContext: Context = context.applicationContext
+    private val database: AppDatabase = AppDatabase.create(appContext)
 
     val accountRepository = AccountRepository(database.accountDao())
     val categoryRepository = CategoryRepository(database.categoryDao())
@@ -23,12 +25,12 @@ class AppContainer(context: Context) {
     val transactionRepository = TransactionRepository(database)
     val goalRepository = GoalRepository(database)
     val messenger = SnackbarMessenger()
+    val notificationHelper = NotificationHelper(appContext)
 
-    // Task 4: Retrofit-backed access to the Tenge Tracker REST API (the same backend
-    // the web app uses). Kept separate from the Room repositories above - this app's
-    // own data stays local; "Cloud" is an additional, server-backed feature.
-    private val tokenStore = TokenStore(context)
+    // Retrofit-backed access to the Tenge Tracker REST API with Room offline caching.
+    private val tokenStore = TokenStore(appContext)
     private val apiService = RetrofitProvider.create(tokenStore)
-    val cloudAuthRepository = CloudAuthRepository(apiService, tokenStore)
-    val cloudRepository = CloudRepository(apiService)
+    private val cloudCacheDao = database.cloudCacheDao()
+    val cloudAuthRepository = CloudAuthRepository(apiService, tokenStore, cloudCacheDao)
+    val cloudRepository = CloudRepository(apiService, cloudCacheDao, database, tokenStore)
 }

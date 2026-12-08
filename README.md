@@ -1,94 +1,106 @@
 # Tenge Budget
 
-Android (Jetpack Compose) port of the *Tenge Tracker* web/API project: **accounts, categories, monthly budgets and income / expense / transfer transactions**, plus savings goals — all stored locally with Room. Task 3: MVVM + Room + an advanced feature.
+## i. Application Name, Purpose, and Description
 
-## Data model (mirrors the web API)
+**Tenge Budget** is an Android personal finance and budgeting application built with **Kotlin** and **Jetpack Compose**, paired with the **Tenge Tracker** Spring Boot REST API. It helps users track multi-account balances (KZT and foreign currencies), record income, expenses, and inter-account transfers, manage monthly category budgets, track savings goals, and optionally synchronize accounts, transactions, and user profile data with the remote backend.
 
-```
-Account 1──N Transaction N──1 Category 1──N Budget          SavingsGoal 1──N Contribution
-              └─ target account (transfers)
-```
+---
 
-| Entity | Fields | Rules |
+## ii. Implemented Features
+
+- **Dashboard**: Month selector, monthly income/expense/net summary cards, total assets roll-up across accounts, active budgets overview with exceeded warnings, savings goals progress summary, recent activity list, and quick access to the **Profile & Account** screen (`Guest` or `@username`).
+- **Accounts & Transfers**: Create, edit, and delete accounts with currency validation, opening balance support, and full transaction history per account (both as source and transfer destination). Accounts with transactions cannot be deleted, and currencies are locked once used.
+- **Transactions**: Full CRUD for `INCOME`, `EXPENSE`, and `TRANSFER` transactions with search, filters (type, account, category), date picker, input validation, confirmation dialogs, and Snackbar **Undo** on deletion. Every balance change is executed atomically inside a Room database transaction with automatic reversal and negative-balance rollback.
+- **Categories**: User-managed income and expense categories with in-use checks preventing deletion or type changes while referenced by transactions or budgets.
+- **Monthly Budgets**: Per-category monthly spending limits (`EXPENSE` categories) with live spent / remaining / exceeded progress bars computed reactively from Room `Flow`s.
+- **Savings Goals**: Goal creation/editing, deposit and withdrawal history, summary statistics, and a state workflow (`ACTIVE ⇄ PAUSED`, `ACTIVE → COMPLETED`, reopening on withdrawal or higher target).
+- **Authentication & Remote User Profile**: Sign up, sign in, and log out against the Tenge Tracker backend (`/api/auth/signup`, `/api/auth/login`), JWT session persistence across app restarts via DataStore, remote profile retrieval (`GET /api/users/me`), and profile editing (`PUT /api/users/me/profile`).
+- **Cloud Sync (Offline-First)**: View and manage server-backed accounts, transactions, monthly summary, and shared categories on the **Cloud** tab, cached locally in Room so previously retrieved network data stays accessible offline.
+- **Notifications & Background Sync**: Event-driven Android notifications for budget warnings/exceeded limits, savings goal completions, and background sync results, powered by **WorkManager**.
+
+---
+
+## iii. Guest and Authenticated User Functionality
+
+| Capability | Guest (Offline Mode) | Authenticated User |
 |---|---|---|
-| `Account` | name, balance, currency (3 letters) | Opening balance set on creation; afterwards only transactions change it. Can't be deleted while it has transactions. Currency locked once used. |
-| `Category` | name, type (INCOME / EXPENSE) | User-managed (15 defaults seeded). Can't be deleted or change type while used by a transaction or budget. |
-| `Transaction` | account, optional category, optional target account, title, amount, type, date, note | Always belongs to an account. Category type must match the transaction type. |
-| `Budget` | category, month, year, limit | EXPENSE categories only; one per category per month. |
-| `SavingsGoal` / `Contribution` | name, target, status / deposit-withdrawal history | See below. |
+| Local Accounts, Transactions & Transfers | Full CRUD (Room) | Full CRUD (Room) |
+| Local Categories, Monthly Budgets & Goals | Full CRUD (Room) | Full CRUD (Room) |
+| Budget & Goal Completion Notifications | Supported | Supported |
+| Public Server Categories Sync (WorkManager) | Supported | Supported |
+| Sign Up / Sign In / Persistent JWT Session | Available on Cloud & Profile | Active |
+| Remote User Profile (`GET`/`PUT /api/users/me`) | Protected (prompts sign-in) | Full view & edit |
+| Cloud Accounts, Transactions & Server Summary | Protected (prompts sign-in) | Full CRUD + Room offline cache |
+| On-demand & Periodic Cloud Sync + Sync Alerts | Public categories only | Full user account & transaction sync |
 
-## Features
+Protected Cloud routes and actions (such as creating Cloud transactions or accessing `/api/users/me`) check for a valid session before dispatching and automatically lock/clear expired sessions on HTTP `401`.
 
-- **Accounts** — list with total per currency, detail screen with the account's full history (as source *or* transfer destination), create / edit / delete (confirmation; refused with an explanation if it has transactions).
-- **Transactions** — INCOME, EXPENSE and **TRANSFER** between two accounts. Create / edit / delete (confirmation + **Undo**), date picker, validated form. Search plus filters by type, account and category.
-- **Balances stay correct** — every add / edit / delete is applied in a single Room transaction: income adds, expense subtracts, transfer moves money; editing or deleting first reverses the old effect. A change that would make any balance negative ("Not enough balance in …") is rejected and **rolled back entirely**. Transfers between different currencies are refused.
-- **Categories** — manage income / expense categories (dialog create / edit, confirm delete).
-- **Budgets** — pick a month, set a limit per expense category, see live *spent / remaining / over by* progress computed from that month's transactions.
-- **Dashboard** — month selector with income, expenses and net; total assets; budget roll-up with "exceeded" count; goals summary; recent activity.
-- **Savings goals** (extra) — targets with deposits / withdrawals, history, statistics and a status workflow `ACTIVE ⇄ PAUSED`, `ACTIVE → COMPLETED` (reopens on withdrawal or higher target).
+---
 
-Amounts, summaries and budgets are in KZT; accounts in other currencies are shown in their own currency but not added into KZT totals.
+## iv. Screenshots
 
-## Task 3 requirements → where
+Existing application screenshots in `screenshots/`:
 
-| Requirement | Implementation |
+| Screen | File |
 |---|---|
-| `LazyColumn` with stable keys | Every list uses `key = { id }` |
-| List + detail with Navigation Compose | Transactions, Accounts, Goals (+ Categories, Budgets); `Long` id arguments |
-| Create / edit forms with validation | Transaction, account, goal forms; category and budget dialogs |
-| Delete with confirmation | `ConfirmDeleteDialog` for transactions, accounts, categories, budgets, goals |
-| Advanced feature | Multi-account balance management (income / expense / transfer with reversal and rollback), monthly budgets with live status, savings-goal workflow |
-| Empty states + feedback | Every list has an empty state; app-wide snackbar ("Transaction added", "Not enough balance…", "Deleted … Undo") |
-| `ViewModel` + `StateFlow`, `collectAsStateWithLifecycle()` | 12 ViewModels in `viewmodel/` |
-| Layering | `ui` → `viewmodel` → `data/repository` → `data/local` (Room) |
-| State hoisting / reusable composables | `ui/components/` (rows, cards, chips, dialogs, month selector…) |
-| Actions through ViewModel methods | Composables only call ViewModel functions |
-| Room: Entities + DAOs, CRUD, Repository, Flow | 6 entities, 5 DAOs, 6 repositories; DAOs return `Flow` |
-| Persistence | Data survives restarts; categories and two demo accounts are seeded on first launch |
-| Cross-screen consistency | Shared Activity-scoped ViewModels + Room flows — no manual refresh |
-| Config changes | Form drafts and dialog state live in ViewModels |
+| Dashboard / Overview | `screenshots/TASK3_1.png` |
+| Transactions & Filters | `screenshots/TASK3_2.png` |
+| Accounts / Budgets | `screenshots/TASK3_3.png` |
+| Goals / Details | `screenshots/TASK3_4.png` |
+| Earlier UI Captures | `screenshots/Screenshot_20261020_195741.png`, `screenshots/Screenshot_20261020_195813.png`, `screenshots/Screenshot_20261020_195829.png` |
 
-## Architecture
+*(Capture additional screenshots of the updated `ProfileScreen` and offline-first `CloudHomeScreen` from Android Studio Emulator into `screenshots/` before final submission if desired.)*
 
+---
+
+## v. Offline Functionality, Network Integration, Notifications, and Background Tasks
+
+- **Offline Functionality & Room Database (`version = 3`)**:
+  - All local budgeting features (accounts, transactions, categories, budgets, savings goals, contributions) work 100% offline in Room (`AppDatabase`).
+  - Remote data (`CachedUserProfileEntity`, `CachedCloudAccountEntity`, `CachedCloudCategoryEntity`, `CachedCloudTransactionEntity`, `CachedCloudSummaryEntity`) is cached in Room via `CloudCacheDao` and exposed reactively as `Flow`s, allowing users to browse previously retrieved Cloud accounts, transactions, monthly summaries, and profile details even without network connectivity.
+  - Explicit database migration `MIGRATION_2_3` preserves existing user data from database version 2 when upgrading to version 3.
+- **Network Integration (Retrofit + OkHttp + Moshi + Coroutines)**:
+  - `ApiService` connects to the Tenge Tracker Spring Boot REST API (`/api/auth/*`, `/api/users/me`, `/api/users/me/profile`, `/api/categories`, `/api/accounts`, `/api/transactions` `PagedResponse`, `/api/summary`).
+  - `AuthInterceptor` attaches `Authorization: Bearer <token>` from DataStore `TokenStore`.
+  - `safeApiCall` wraps network and HTTP responses into `ApiResult<T>` (`Loading`, `Success`, `Error` with HTTP status code), supporting retry actions, staleness guards (avoiding redundant network requests), and automatic `401` session expiration handling.
+- **Notifications (`NotificationHelper`)**:
+  - Registers two channels on app startup: `budget_alerts` (*Budget & Goal Alerts*, default importance) and `cloud_sync` (*Cloud Sync & Account Alerts*, low importance).
+  - Checks and requests runtime `POST_NOTIFICATIONS` permission on Android 13+ (API 33+) directly from the Profile screen.
+  - Triggered by real application events: saving a local expense reaching ≥80% or >100% of a monthly budget, completing a savings goal (100%), completing background cloud sync, or detecting an expired cloud session (`401`).
+- **Background Tasks (`WorkManager`)**:
+  - `CloudSyncWorker` (`CoroutineWorker`) runs periodically every 6 hours (requiring `NetworkType.CONNECTED` and `requiresBatteryNotLow = true`) and on-demand via `WorkScheduler.enqueueImmediateSync(...)`.
+  - Uses exponential backoff (`Result.retry()`) for transient network errors up to 3 attempts, and clears expired sessions with a notification on `401`.
+
+---
+
+## vi. Technologies Used and Application Architecture
+
+- **Tech Stack**: Kotlin, Jetpack Compose, Material 3, Navigation Compose, Lifecycle / `collectAsStateWithLifecycle`, Coroutines & `StateFlow` / `Flow`, Room (KSP), Retrofit 2, OkHttp Logging Interceptor, Moshi, Jetpack DataStore (Preferences), WorkManager (`work-runtime-ktx`).
+- **Architecture (MVVM + Repository Pattern)**:
+  - `ui/` — Stateless/hoisted Jetpack Compose screens, reusable components (`ui/components/`), navigation (`AppNavHost`), and Material 3 theme.
+  - `viewmodel/` — `StateFlow`-driven ViewModels (`DashboardViewModel`, `TransactionsViewModel`, `AccountsViewModel`, `BudgetsViewModel`, `GoalsViewModel`, `CloudAuthViewModel`, `CloudViewModel`, `ProfileViewModel`, etc.) handling validation and user actions.
+  - `data/model/` — Clean domain models (`UserProfile`, `CloudAccount`, `CloudCategory`, `CloudTransaction`, `CloudSummary`) separated from network DTOs and Room entities.
+  - `data/remote/` — `ApiService`, `AuthInterceptor`, `TokenStore`, `SafeApiCall`, `ApiResult`, and Moshi DTOs (`data/remote/dto/`).
+  - `data/local/` — `AppDatabase` (with `MIGRATION_2_3`), Room entities, and DAOs returning `Flow`.
+  - `data/repository/` — Repositories (`AccountRepository`, `TransactionRepository`, `BudgetRepository`, `CategoryRepository`, `GoalRepository`, `CloudAuthRepository`, `CloudRepository`) coordinating business rules, Room caching, and network calls.
+  - `notifications/` & `work/` — `NotificationHelper`, `CloudSyncWorker`, and `WorkScheduler`.
+  - `di/` — `AppContainer` instantiated in `TengeApp`.
+
+---
+
+## vii. Installation and Configuration Instructions
+
+### 1. Start the Backend (`tenge-tracker-midterm`)
+In the backend repository directory (`tenge-tracker-midterm`):
+```bash
+docker compose up --build
 ```
-ui/              Composables (screens, components, navigation, theme)
-viewmodel/       StateFlow UI state, validation, user-action methods
-data/repository/ Business rules (balance effects, uniqueness, in-use checks)
-data/local/      Room: AppDatabase, entities, DAOs, converters
-di/              AppContainer (hand-rolled DI created in TengeApp)
-```
+The Spring Boot API listens on port `3000` (`http://localhost:3000`, Swagger UI at `http://localhost:3000/swagger-ui/index.html`). Create your own user account through the Android app's **Sign up** flow on the **Cloud** tab (or via `POST /api/auth/signup`).
 
-## Running
-
-Open in Android Studio, sync Gradle (Room via KSP), run `app` on API 26+. The database version is 2: if you installed an earlier build, the old database is rebuilt automatically (or clear the app's data).
-
-## Task 4: REST API (Retrofit) — the "Cloud" tab
-
-A 6th bottom tab, **Cloud**, talks to the real **Tenge Tracker** Spring Boot backend (the
-same API the companion web app uses — see its `docs/API.md`) over Retrofit, completely
-separate from the local Room data in the rest of the app:
-
-| Requirement | Implementation |
-|---|---|
-| Kotlin data classes for the API response | `data/remote/dto/` (`AuthDtos.kt`, `DomainDtos.kt`) — one data class per JSON shape the backend returns |
-| Retrofit + coroutines | `data/remote/ApiService.kt`, all `suspend fun` |
-| Loading / success / error states | `data/remote/ApiResult.kt` (`Loading` / `Success` / `Error`), produced by `safeApiCall` in `SafeApiCall.kt` |
-| Repository → ViewModel → UI (never Retrofit from Compose) | `data/repository/CloudAuthRepository.kt` + `CloudRepository.kt` → `viewmodel/CloudAuthViewModel.kt` + `CloudViewModel.kt` → `ui/screens/cloud/` |
-| LazyColumn display | `CloudHomeScreen.kt` (accounts + transactions, each its own loading/error/empty state) |
-
-**Running it**: start the backend from the web project — `docker compose up --build` (or
-just the `backend` + `db` services) — which serves the API on port 3000. The Android
-emulator reaches your machine's `localhost` at `10.0.2.2`, which is the default base URL
-(`app/build.gradle.kts`). On a physical device, pass your computer's LAN IP instead:
-
-```
-./gradlew assembleDebug -PapiBaseUrl=http://192.168.1.23:3000/
-```
-
-(and add that IP to `app/src/main/res/xml/network_security_config.xml`, since the API is
-plain HTTP). Sign up from the Cloud tab with a new username, or log in with a user that
-already exists in the backend's seed data.
-
-## Screenshots
-
-> Add 3+ screenshots to `screenshots/` after running the app.
+### 2. Run the Android App (`tenge-budget-android`)
+- **Android Studio**: Open the project, allow Gradle sync (JDK 17+ / Android SDK 35, `minSdk = 26`), and run on an emulator or device.
+- **Emulator URL**: Uses `http://10.0.2.2:3000/` by default (`app/build.gradle.kts`), which routes to the host machine's `localhost:3000`.
+- **Physical device**: Pass your machine's LAN IP via Gradle property and ensure it is permitted in `app/src/main/res/xml/network_security_config.xml`:
+  ```bash
+  ./gradlew assembleDebug -PapiBaseUrl=http://<YOUR_LAN_IP>:3000/
+  ```
