@@ -100,3 +100,14 @@ data class SummaryDto(
     val netBalance: Double,
     val totalAssets: Double
 )
+
+@JsonClass(generateAdapter = true)
+data class PagedResponseDto<T>(
+    val content: List<T> = emptyList(),
+    val page: Int = 0,
+    val size: Int = 20,
+    val totalElements: Long = 0,
+    val totalPages: Int = 0,
+    val first: Boolean = true,
+    val last: Boolean = true
+)

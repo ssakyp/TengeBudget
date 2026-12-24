@@ -2,29 +2,33 @@ package com.tenge.budget.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tenge.budget.data.model.CloudAccount
+import com.tenge.budget.data.model.CloudCategory
+import com.tenge.budget.data.model.CloudSummary
+import com.tenge.budget.data.model.CloudTransaction
 import com.tenge.budget.data.remote.ApiResult
 import com.tenge.budget.data.remote.CloudSession
-import com.tenge.budget.data.remote.dto.AccountDto
-import com.tenge.budget.data.remote.dto.CategoryDto
-import com.tenge.budget.data.remote.dto.SummaryDto
-import com.tenge.budget.data.remote.dto.TransactionDto
+import com.tenge.budget.data.remote.SyncMeta
 import com.tenge.budget.data.repository.CloudAuthRepository
 import com.tenge.budget.data.repository.CloudRepository
 import com.tenge.budget.ui.SnackbarMessenger
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.YearMonth
 
 /**
- * Drives the "Cloud" tab: everything fetched from or written to the real Tenge Tracker
- * backend over Retrofit (Task 4), as opposed to the rest of the app, which is local-only
- * Room data (Task 3). Each list is its own [ApiResult] so one failing call (say, the token
- * expired) doesn't block the others from showing what they already have.
+ * Offline-first ViewModel for the "Cloud" tab.
+ * Data lists and summary are observed directly from Room [Flow]s so previously retrieved
+ * network data stays available offline, while sync/mutations talk to the REST API via
+ * [CloudRepository] and update Room automatically.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class CloudViewModel(
     private val authRepository: CloudAuthRepository,
     private val repository: CloudRepository,
@@ -34,73 +38,81 @@ class CloudViewModel(
     val session: StateFlow<CloudSession?> =
         authRepository.session.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _accounts = MutableStateFlow<ApiResult<List<AccountDto>>>(ApiResult.Loading)
-    val accounts: StateFlow<ApiResult<List<AccountDto>>> = _accounts.asStateFlow()
+    val accounts: StateFlow<List<CloudAccount>> = session
+        .flatMapLatest { s ->
+            if (s == null) flowOf(emptyList()) else repository.observeAccounts(s.userId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _transactions = MutableStateFlow<ApiResult<List<TransactionDto>>>(ApiResult.Loading)
-    val transactions: StateFlow<ApiResult<List<TransactionDto>>> = _transactions.asStateFlow()
+    val transactions: StateFlow<List<CloudTransaction>> = session
+        .flatMapLatest { s ->
+            if (s == null) flowOf(emptyList()) else repository.observeTransactions(s.userId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _summary = MutableStateFlow<ApiResult<SummaryDto>>(ApiResult.Loading)
-    val summary: StateFlow<ApiResult<SummaryDto>> = _summary.asStateFlow()
+    val summary: StateFlow<CloudSummary?> = session
+        .flatMapLatest { s ->
+            if (s == null) flowOf(null) else repository.observeSummary(s.userId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _categories = MutableStateFlow<List<CategoryDto>>(emptyList())
-    val categories: StateFlow<List<CategoryDto>> = _categories.asStateFlow()
+    val categories: StateFlow<List<CloudCategory>> = repository.observeCategories()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private var loadedForUser: Long? = null
+    val syncMeta: StateFlow<SyncMeta> = repository.observeSyncMeta()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncMeta())
 
-    // Same range the web dashboard uses (see frontend/src/components/format.js
-    // currentMonthRange()) - first day of this month through its last day - so the two
-    // apps show the same numbers for the same account.
-    private fun currentMonthRange(): Pair<String, String> {
-        val ym = YearMonth.now()
-        return ym.atDay(1).toString() to ym.atEndOfMonth().toString()
-    }
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
-    /** Called from the screen whenever the session becomes a logged-in one. Safe to call repeatedly. */
+    private val _syncError = MutableStateFlow<String?>(null)
+    val syncError: StateFlow<String?> = _syncError.asStateFlow()
+
+    private var lastSyncedUserId: Long? = null
+    private var lastAttemptAt: Long = 0L
+
+    /** Refreshes when visiting the Cloud tab if not recently synced for this user. */
     fun loadIfNeeded(userId: Long) {
-        if (loadedForUser == userId) return
-        loadedForUser = userId
-        refreshAll()
+        val now = System.currentTimeMillis()
+        if (lastSyncedUserId == userId && now - lastAttemptAt < STALE_MS) return
+        lastSyncedUserId = userId
+        refreshAll(userId)
     }
 
-    fun refreshAll() {
+    fun refreshAll(explicitUserId: Long? = null) {
+        val userId = explicitUserId ?: session.value?.userId ?: return
+        if (_isRefreshing.value) return
+        lastSyncedUserId = userId
+        lastAttemptAt = System.currentTimeMillis()
+        _isRefreshing.value = true
+        _syncError.value = null
         viewModelScope.launch {
-            _accounts.value = ApiResult.Loading
-            _transactions.value = ApiResult.Loading
-            _summary.value = ApiResult.Loading
-            _accounts.value = repository.getAccounts()
-            _transactions.value = repository.getTransactions()
-            refreshSummary()
-            (repository.getCategories() as? ApiResult.Success)?.let { _categories.value = it.data }
+            when (val res = repository.syncAll(userId)) {
+                is ApiResult.Success -> _syncError.value = null
+                is ApiResult.Error -> handleError(res, showBanner = true)
+                ApiResult.Loading -> Unit
+            }
+            _isRefreshing.value = false
         }
     }
 
-    private suspend fun refreshSummary() {
-        val (start, end) = currentMonthRange()
-        _summary.value = repository.getSummary(start, end)
-    }
-
     fun createAccount(name: String, balance: Double, currency: String) {
+        val userId = session.value?.userId ?: return
         viewModelScope.launch {
-            when (val result = repository.createAccount(name, balance, currency)) {
-                is ApiResult.Success -> {
-                    messenger.post("\"$name\" created on the server")
-                    _accounts.value = repository.getAccounts()
-                }
-                is ApiResult.Error -> messenger.post(result.message)
+            when (val result = repository.createAccount(userId, name, balance, currency)) {
+                is ApiResult.Success -> messenger.post("\"$name\" created on the server")
+                is ApiResult.Error -> handleError(result, showBanner = false)
                 ApiResult.Loading -> Unit
             }
         }
     }
 
     fun deleteAccount(id: Long) {
+        val userId = session.value?.userId ?: return
         viewModelScope.launch {
-            when (val result = repository.deleteAccount(id)) {
-                is ApiResult.Success -> {
-                    messenger.post("Account deleted")
-                    _accounts.value = repository.getAccounts()
-                }
-                is ApiResult.Error -> messenger.post(result.message)
+            when (val result = repository.deleteAccount(userId, id)) {
+                is ApiResult.Success -> messenger.post("Account deleted")
+                is ApiResult.Error -> handleError(result, showBanner = false)
                 ApiResult.Loading -> Unit
             }
         }
@@ -115,40 +127,51 @@ class CloudViewModel(
         description: String?,
         date: String
     ) {
+        val userId = session.value?.userId ?: return
         viewModelScope.launch {
             val result = repository.createTransaction(
-                accountId, categoryId, amount, type, targetAccountId, description, date, tagIds = null
+                userId, accountId, categoryId, amount, type, targetAccountId, description, date, tagIds = null
             )
             when (result) {
-                is ApiResult.Success -> {
-                    messenger.post("Transaction added")
-                    _transactions.value = repository.getTransactions()
-                    _accounts.value = repository.getAccounts()
-                    refreshSummary()
-                }
-                is ApiResult.Error -> messenger.post(result.message)
+                is ApiResult.Success -> messenger.post("Transaction added")
+                is ApiResult.Error -> handleError(result, showBanner = false)
                 ApiResult.Loading -> Unit
             }
         }
     }
 
     fun deleteTransaction(id: Long) {
+        val userId = session.value?.userId ?: return
         viewModelScope.launch {
-            when (val result = repository.deleteTransaction(id)) {
-                is ApiResult.Success -> {
-                    messenger.post("Transaction deleted")
-                    _transactions.value = repository.getTransactions()
-                    _accounts.value = repository.getAccounts()
-                    refreshSummary()
-                }
-                is ApiResult.Error -> messenger.post(result.message)
+            when (val result = repository.deleteTransaction(userId, id)) {
+                is ApiResult.Success -> messenger.post("Transaction deleted")
+                is ApiResult.Error -> handleError(result, showBanner = false)
                 ApiResult.Loading -> Unit
             }
         }
     }
 
     fun logout() {
-        loadedForUser = null
+        lastSyncedUserId = null
+        lastAttemptAt = 0L
+        _syncError.value = null
         viewModelScope.launch { authRepository.logout() }
+    }
+
+    private suspend fun handleError(err: ApiResult.Error, showBanner: Boolean) {
+        if (authRepository.handleUnauthorizedIfNeeded(err)) {
+            lastSyncedUserId = null
+            lastAttemptAt = 0L
+            _syncError.value = null
+            messenger.post("Session expired. Please sign in again.")
+        } else if (showBanner) {
+            _syncError.value = err.message
+        } else {
+            messenger.post(err.message)
+        }
+    }
+
+    private companion object {
+        const val STALE_MS = 30_000L
     }
 }

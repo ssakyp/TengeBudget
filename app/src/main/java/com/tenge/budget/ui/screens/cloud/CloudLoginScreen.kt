@@ -45,8 +45,8 @@ fun CloudLoginScreen(viewModel: CloudAuthViewModel) {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                "Connects this app to your Tenge Tracker account on the server " +
-                    "(the same backend the web app uses), so your accounts and transactions there also show up here.",
+                "Sign in or register an account on the Tenge Tracker server to sync cloud accounts, " +
+                    "transactions, and your remote user profile. All local tabs remain available offline in Guest mode.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

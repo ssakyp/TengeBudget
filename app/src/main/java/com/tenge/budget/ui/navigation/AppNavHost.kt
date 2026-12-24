@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -44,6 +45,7 @@ import com.tenge.budget.ui.screens.DashboardScreen
 import com.tenge.budget.ui.screens.GoalDetailScreen
 import com.tenge.budget.ui.screens.GoalFormScreen
 import com.tenge.budget.ui.screens.GoalsScreen
+import com.tenge.budget.ui.screens.ProfileScreen
 import com.tenge.budget.ui.screens.TransactionDetailScreen
 import com.tenge.budget.ui.screens.TransactionFormScreen
 import com.tenge.budget.ui.screens.TransactionsScreen
@@ -62,6 +64,7 @@ import com.tenge.budget.viewmodel.GoalDetailViewModel
 import com.tenge.budget.viewmodel.GoalFormViewModel
 import com.tenge.budget.viewmodel.GoalsViewModel
 import com.tenge.budget.viewmodel.NavArgs
+import com.tenge.budget.viewmodel.ProfileViewModel
 import com.tenge.budget.viewmodel.TransactionDetailViewModel
 import com.tenge.budget.viewmodel.TransactionFormViewModel
 import com.tenge.budget.viewmodel.TransactionsViewModel
@@ -77,6 +80,7 @@ private object Routes {
 
     // pushed screens
     const val CATEGORIES = "categories"
+    const val PROFILE = "profile"
     const val CLOUD_TX_NEW = "cloud_transaction_new"
     const val TX_NEW = "transaction_new"
     const val TX_DETAIL = "transaction/{${NavArgs.ID}}"
@@ -135,6 +139,7 @@ fun AppNavHost() {
     val goalsViewModel: GoalsViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val cloudAuthViewModel: CloudAuthViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val cloudViewModel: CloudViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    val session by cloudAuthViewModel.session.collectAsStateWithLifecycle()
 
     // One snackbar host for the whole app: feedback and "Undo" survive the screen that triggered them.
     val snackbarHostState = remember { SnackbarHostState() }
@@ -176,6 +181,8 @@ fun AppNavHost() {
                 DashboardScreen(
                     viewModel = dashboardViewModel,
                     goalsViewModel = goalsViewModel,
+                    roleLabel = session?.let { "@${it.username}" } ?: "Guest",
+                    onOpenProfile = { navController.navigate(Routes.PROFILE) },
                     onSeeAllTransactions = { navController.switchTab(Routes.TRANSACTIONS) },
                     onOpenTransaction = { id -> navController.navigate(Routes.txDetail(id)) },
                     onOpenAccounts = { navController.switchTab(Routes.ACCOUNTS) },
@@ -301,7 +308,19 @@ fun AppNavHost() {
                 CloudScreen(
                     authViewModel = cloudAuthViewModel,
                     viewModel = cloudViewModel,
-                    onAddTransaction = { navController.navigate(Routes.CLOUD_TX_NEW) }
+                    onAddTransaction = { navController.navigate(Routes.CLOUD_TX_NEW) },
+                    onOpenProfile = { navController.navigate(Routes.PROFILE) }
+                )
+            }
+            composable(Routes.PROFILE) {
+                val profileViewModel: ProfileViewModel = viewModel(factory = AppViewModelProvider.Factory)
+                ProfileScreen(
+                    viewModel = profileViewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenAuth = {
+                        navController.popBackStack()
+                        navController.switchTab(Routes.CLOUD)
+                    }
                 )
             }
             composable(Routes.CLOUD_TX_NEW) {

@@ -4,5 +4,8 @@ package com.tenge.budget.data.remote
 sealed interface ApiResult<out T> {
     data object Loading : ApiResult<Nothing>
     data class Success<out T>(val data: T) : ApiResult<T>
-    data class Error(val message: String) : ApiResult<Nothing>
+    data class Error(val message: String, val code: Int? = null) : ApiResult<Nothing> {
+        val isUnauthorized: Boolean get() = code == 401
+        val isForbidden: Boolean get() = code == 403
+    }
 }

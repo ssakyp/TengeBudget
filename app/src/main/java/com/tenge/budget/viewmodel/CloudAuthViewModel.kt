@@ -48,16 +48,27 @@ class CloudAuthViewModel(private val repository: CloudAuthRepository) : ViewMode
     fun submit() {
         val s = _form.value
         if (s.isSubmitting) return
-        if (s.username.isBlank() || s.password.isBlank()) {
-            _form.update { it.copy(error = "Username and password are required.") }
+        val username = s.username.trim()
+        val email = s.email.trim()
+        val validationError = when {
+            username.length < 3 -> "Username must be at least 3 characters."
+            s.password.isBlank() -> "Password is required."
+            s.mode == CloudAuthFormState.Mode.SIGNUP && s.password.length !in 8..72 ->
+                "Password must be 8–72 characters."
+            s.mode == CloudAuthFormState.Mode.SIGNUP && email.isNotEmpty() && !EMAIL_REGEX.matches(email) ->
+                "Enter a valid email address."
+            else -> null
+        }
+        if (validationError != null) {
+            _form.update { it.copy(error = validationError) }
             return
         }
         _form.update { it.copy(isSubmitting = true, error = null) }
         viewModelScope.launch {
             val result = if (s.mode == CloudAuthFormState.Mode.LOGIN) {
-                repository.login(s.username.trim(), s.password)
+                repository.login(username, s.password)
             } else {
-                repository.signup(s.username.trim(), s.password, s.fullName, s.email)
+                repository.signup(username, s.password, s.fullName.trim(), email)
             }
             when (result) {
                 is ApiResult.Success -> _form.update { CloudAuthFormState() }
@@ -69,5 +80,9 @@ class CloudAuthViewModel(private val repository: CloudAuthRepository) : ViewMode
 
     fun logout() {
         viewModelScope.launch { repository.logout() }
+    }
+
+    private companion object {
+        val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
     }
 }

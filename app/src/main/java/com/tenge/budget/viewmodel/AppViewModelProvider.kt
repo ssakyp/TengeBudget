@@ -33,7 +33,13 @@ object AppViewModelProvider {
         initializer {
             val c = container()
             TransactionFormViewModel(
-                createSavedStateHandle(), c.transactionRepository, c.accountRepository, c.categoryRepository, c.messenger
+                createSavedStateHandle(),
+                c.transactionRepository,
+                c.accountRepository,
+                c.categoryRepository,
+                c.budgetRepository,
+                c.notificationHelper,
+                c.messenger
             )
         }
         initializer { AccountsViewModel(container().accountRepository) }
@@ -56,7 +62,7 @@ object AppViewModelProvider {
         initializer { GoalsViewModel(container().goalRepository) }
         initializer {
             val c = container()
-            GoalDetailViewModel(createSavedStateHandle(), c.goalRepository, c.messenger)
+            GoalDetailViewModel(createSavedStateHandle(), c.goalRepository, c.notificationHelper, c.messenger)
         }
         initializer {
             val c = container()
@@ -66,6 +72,10 @@ object AppViewModelProvider {
         initializer {
             val c = container()
             CloudViewModel(c.cloudAuthRepository, c.cloudRepository, c.messenger)
+        }
+        initializer {
+            val c = container()
+            ProfileViewModel(c.appContext, c.cloudAuthRepository, c.cloudRepository, c.notificationHelper, c.messenger)
         }
     }
 }

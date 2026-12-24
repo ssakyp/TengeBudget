@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tenge.budget.data.remote.ApiResult
 import com.tenge.budget.ui.components.ChipOption
 import com.tenge.budget.ui.components.EmptyState
 import com.tenge.budget.ui.components.OptionChips
@@ -47,7 +46,8 @@ private val txTypes = listOf("INCOME", "EXPENSE", "TRANSFER")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudTransactionFormScreen(viewModel: CloudViewModel, onSaved: () -> Unit, onBack: () -> Unit) {
-    val accountsResult by viewModel.accounts.collectAsStateWithLifecycle()
+    val session by viewModel.session.collectAsStateWithLifecycle()
+    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
 
     var type by rememberSaveable { mutableStateOf("EXPENSE") }
@@ -58,7 +58,6 @@ fun CloudTransactionFormScreen(viewModel: CloudViewModel, onSaved: () -> Unit, o
     var description by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val accounts = (accountsResult as? ApiResult.Success)?.data.orEmpty()
     LaunchedEffect(accounts) { if (accountId == null) accountId = accounts.firstOrNull()?.id }
 
     Scaffold(
@@ -69,6 +68,16 @@ fun CloudTransactionFormScreen(viewModel: CloudViewModel, onSaved: () -> Unit, o
             )
         }
     ) { innerPadding ->
+        if (session == null) {
+            EmptyState(
+                title = "Authentication required",
+                message = "Sign in on the Cloud tab to create server-backed transactions.",
+                modifier = Modifier.padding(innerPadding),
+                actionLabel = "Go back",
+                onAction = onBack
+            )
+            return@Scaffold
+        }
         if (accounts.isEmpty()) {
             EmptyState(
                 title = "Create a cloud account first",

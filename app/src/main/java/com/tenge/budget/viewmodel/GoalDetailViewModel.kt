@@ -8,6 +8,7 @@ import com.tenge.budget.data.local.Contribution
 import com.tenge.budget.data.local.GoalWithProgress
 import com.tenge.budget.data.repository.ContributionResult
 import com.tenge.budget.data.repository.GoalRepository
+import com.tenge.budget.notifications.NotificationHelper
 import com.tenge.budget.ui.SnackbarMessenger
 import com.tenge.budget.util.formatTenge
 import kotlinx.coroutines.channels.Channel
@@ -53,6 +54,7 @@ data class ContributionDialogState(
 class GoalDetailViewModel(
     savedStateHandle: SavedStateHandle,
     private val repository: GoalRepository,
+    private val notificationHelper: NotificationHelper,
     private val messenger: SnackbarMessenger
 ) : ViewModel() {
 
@@ -99,6 +101,12 @@ class GoalDetailViewModel(
             when (val result = repository.addContribution(goalId, d.kind, amount)) {
                 is ContributionResult.Success -> {
                     _dialog.value = null
+                    if (result.goalCompleted) {
+                        val foundGoal = (uiState.value as? GoalDetailUiState.Found)?.goal?.goal
+                        if (foundGoal != null) {
+                            notificationHelper.notifyGoalCompleted(foundGoal.name, foundGoal.targetAmount)
+                        }
+                    }
                     messenger.post(
                         when {
                             result.goalCompleted -> "Goal reached! 🎉"

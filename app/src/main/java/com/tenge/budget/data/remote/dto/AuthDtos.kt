@@ -45,6 +45,15 @@ data class UserProfileDto(
     val bio: String? = null
 )
 
+/** PUT /api/users/me/profile */
+@JsonClass(generateAdapter = true)
+data class UserProfileUpdateRequest(
+    val fullName: String?,
+    val email: String?,
+    val preferredCurrency: String?,
+    val bio: String?
+)
+
 /** Shape returned by GlobalExceptionHandler, e.g. {"timestamp":..,"status":401,"error":"..."}
  *  or, for bean-validation failures, {"timestamp":..,"status":400,"errors":{"field":"message"}}. */
 @JsonClass(generateAdapter = true)

@@ -22,7 +22,7 @@ suspend fun <T : Any> safeApiCall(block: suspend () -> T): ApiResult<T> {
         val body = e.response()?.errorBody()?.string()
         val message = body?.let { raw -> runCatching { errorAdapter.fromJson(raw)?.readableMessage() }.getOrNull() }
             ?: "Server error (${e.code()})"
-        ApiResult.Error(message)
+        ApiResult.Error(message, code = e.code())
     } catch (e: IOException) {
         ApiResult.Error("Can't reach the server. Check that the backend is running and reachable.")
     } catch (e: Exception) {
